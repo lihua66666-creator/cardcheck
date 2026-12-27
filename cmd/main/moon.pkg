@@ -1,0 +1,6 @@
+import {
+  "lihua66666-creator/cardcheck",
+}
+
+pkgtype(kind: "executable")
+  
