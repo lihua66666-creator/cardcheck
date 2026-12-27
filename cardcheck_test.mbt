@@ -104,3 +104,22 @@ test "lorebook entries without keys warn, constant entries exempt" {
   assert_true(report.contains("character_book entries: 4 (2 missing keys)"))
   assert_eq(@cardcheck.lorebook_missing_keys(sample_v2), 0)
 }
+
+///|
+test "blank first_mes and blank alternate greetings warn" {
+  let card = "{\"name\":\"A\",\"description\":\"d\",\"first_mes\":\"  \"," +
+    "\"personality\":\"p\",\"scenario\":\"s\"," +
+    "\"mes_example\":\"{{char}}: hi\"," +
+    "\"alternate_greetings\":[\"Hello.\",\"\",\"  \",42]}"
+  assert_eq(@cardcheck.alternate_greeting_count(card), 1)
+  assert_eq(@cardcheck.alternate_greeting_count(sample_v2), 2)
+  let issues = @cardcheck.validate_card(card)
+  let mut text = ""
+  for issue in issues {
+    text = text + issue + "\n"
+  }
+  assert_true(text.contains("first_mes is only whitespace"))
+  assert_true(text.contains("3 of 4 alternate_greetings are blank"))
+  let report = @cardcheck.inspect_card(card)
+  assert_true(report.contains("alternate_greetings: 4 (1 usable)"))
+}

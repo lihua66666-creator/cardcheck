@@ -106,6 +106,44 @@ pub fn lorebook_missing_keys(input : String) -> Int32 {
 }
 
 ///|
+/// True when the text is empty or only whitespace.
+fn is_blank(text : String) -> Bool {
+  let mut blank = true
+  text.iter().each(fn(ch) {
+    if ch.to_int() > 32 {
+      blank = false
+    }
+  })
+  blank
+}
+
+///|
+/// Number of usable alternate greetings: string entries that are
+/// not blank. Blank or non-string entries do not count.
+pub fn alternate_greeting_count(input : String) -> Int32 {
+  try {
+    match as_object(@json.parse(input)) {
+      Some(root) => {
+        let mut count = 0
+        for greeting in get_array(card_data(root), "alternate_greetings") {
+          match greeting {
+            String(text) =>
+              if !is_blank(text) {
+                count = count + 1
+              }
+            _ => ()
+          }
+        }
+        count
+      }
+      None => 0
+    }
+  } catch {
+    _ => 0
+  }
+}
+
+///|
 /// Detect the card spec: "chara_card_v3", "chara_card_v2", or "v1 (legacy)".
 pub fn detect_spec(input : String) -> String {
   try {
@@ -245,6 +283,35 @@ pub fn validate_card(input : String) -> Array[String] {
       " character_book entries have no keys and will never trigger",
     )
   }
+  // Greeting check: a blank first_mes opens with silence, and
+  // blank alternate greetings are dead options in the picker.
+  match get_string(data, "first_mes") {
+    Some(text) =>
+      if text.length() > 0 && is_blank(text) {
+        issues.push("warn: first_mes is only whitespace")
+      }
+    None => ()
+  }
+  let greetings = get_array(data, "alternate_greetings")
+  let mut blank_greetings = 0
+  for greeting in greetings {
+    match greeting {
+      String(text) =>
+        if is_blank(text) {
+          blank_greetings = blank_greetings + 1
+        }
+      _ => blank_greetings = blank_greetings + 1
+    }
+  }
+  if blank_greetings > 0 {
+    issues.push(
+      "warn: " +
+      blank_greetings.to_string() +
+      " of " +
+      greetings.length().to_string() +
+      " alternate_greetings are blank",
+    )
+  }
   issues
 }
 
@@ -281,9 +348,23 @@ pub fn inspect_card(input : String) -> String {
           }
         }
         lines.push("tags: " + get_array(data, "tags").length().to_string())
+        let greetings = get_array(data, "alternate_greetings")
+        let mut usable_greetings = 0
+        for greeting in greetings {
+          match greeting {
+            String(text) =>
+              if !is_blank(text) {
+                usable_greetings = usable_greetings + 1
+              }
+            _ => ()
+          }
+        }
         lines.push(
           "alternate_greetings: " +
-          get_array(data, "alternate_greetings").length().to_string(),
+          greetings.length().to_string() +
+          " (" +
+          usable_greetings.to_string() +
+          " usable)",
         )
         let entries = lorebook_entries(data)
         let mut missing_keys = 0
