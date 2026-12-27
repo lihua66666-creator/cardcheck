@@ -123,3 +123,25 @@ test "blank first_mes and blank alternate greetings warn" {
   let report = @cardcheck.inspect_card(card)
   assert_true(report.contains("alternate_greetings: 4 (1 usable)"))
 }
+
+///|
+test "v1 cards report which v2 fields a conversion would add" {
+  let v1 = "{\"name\":\"Old\",\"description\":\"d\",\"first_mes\":\"hi\"," +
+    "\"tags\":[\"x\"]}"
+  let missing = @cardcheck.v2_missing_fields(v1)
+  assert_true(missing.contains("creator"))
+  assert_true(missing.contains("character_book"))
+  assert_true(missing.contains("alternate_greetings"))
+  // tags already present on this v1 card, so it is not listed.
+  assert_false(missing.contains("tags"))
+  assert_eq(@cardcheck.v2_missing_fields(sample_v2).length(), 0)
+  assert_eq(@cardcheck.v2_missing_fields("not json").length(), 0)
+  let report = @cardcheck.inspect_card(v1)
+  assert_true(report.contains("v2 fields missing: creator"))
+  let issues = @cardcheck.validate_card(v1)
+  let mut text = ""
+  for issue in issues {
+    text = text + issue + "\n"
+  }
+  assert_true(text.contains("legacy v1 card"))
+}

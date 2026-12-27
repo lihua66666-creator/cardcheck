@@ -144,6 +144,55 @@ pub fn alternate_greeting_count(input : String) -> Int32 {
 }
 
 ///|
+/// Fields chara_card_v2 added on top of the legacy v1 layout.
+/// A v1 card converted to v2 should gain these (even if empty).
+let v2_extra_fields : Array[String] = [
+  "creator", "character_version", "creator_notes", "system_prompt",
+  "post_history_instructions", "alternate_greetings", "tags",
+  "character_book",
+]
+
+///|
+/// For a legacy v1 card, the v2 fields it is missing, in a
+/// stable order. Empty for v2/v3 cards and invalid input.
+pub fn v2_missing_fields(input : String) -> Array[String] {
+  try {
+    match as_object(@json.parse(input)) {
+      Some(root) =>
+        match get_string(root, "spec") {
+          Some(_) => []
+          None => {
+            let missing : Array[String] = []
+            for field in v2_extra_fields {
+              match root.get(field) {
+                Some(_) => ()
+                None => missing.push(field)
+              }
+            }
+            missing
+          }
+        }
+      None => []
+    }
+  } catch {
+    _ => []
+  }
+}
+
+///|
+/// Join strings with ", " for report lines.
+fn join_comma(items : Array[String]) -> String {
+  let mut joined = ""
+  for i, item in items {
+    if i > 0 {
+      joined = joined + ", "
+    }
+    joined = joined + item
+  }
+  joined
+}
+
+///|
 /// Detect the card spec: "chara_card_v3", "chara_card_v2", or "v1 (legacy)".
 pub fn detect_spec(input : String) -> String {
   try {
@@ -201,7 +250,22 @@ pub fn validate_card(input : String) -> Array[String] {
       if spec != "chara_card_v2" && spec != "chara_card_v3" {
         issues.push("warn: unknown spec \"" + spec + "\"")
       }
-    None => ()
+    None => {
+      // Legacy v1: hint what a v2 conversion would need to add.
+      let missing : Array[String] = []
+      for field in v2_extra_fields {
+        match root.get(field) {
+          Some(_) => ()
+          None => missing.push(field)
+        }
+      }
+      if missing.length() > 0 {
+        issues.push(
+          "warn: legacy v1 card; converting to chara_card_v2 would add: " +
+          join_comma(missing),
+        )
+      }
+    }
   }
   let data = card_data(root)
   // Required text fields.
@@ -324,6 +388,10 @@ pub fn inspect_card(input : String) -> String {
   match card_name(input) {
     Some(name) => lines.push("name: " + name)
     None => lines.push("name: (missing)")
+  }
+  let v2_missing = v2_missing_fields(input)
+  if v2_missing.length() > 0 {
+    lines.push("v2 fields missing: " + join_comma(v2_missing))
   }
   try {
     match as_object(@json.parse(input)) {
