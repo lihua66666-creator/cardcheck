@@ -10,7 +10,7 @@
 
 MoonCard 做的事情很简单：**在导入之前，先给卡做一次体检。**
 
-## 功能（当前版本 v0.1.0）
+## 功能（当前版本 v0.2.0）
 
 - 识别卡规格：`chara_card_v2` / `chara_card_v3` / 旧版 v1（字段平铺）
 - 校验必填字段：`name`、`description`、`first_mes`（缺失或为空 = error）
@@ -18,6 +18,13 @@ MoonCard 做的事情很简单：**在导入之前，先给卡做一次体检。
 - 检查 `mes_example` 是否使用 `{{char}}` / `{{user}}` 占位符
 - 检查 `description` 是否过长（粗估 token 数，提醒把设定挪进世界书）
 - 检查标签重复与非字符串标签
+- 世界书体检：统计 `character_book` 条目数，警告缺 `keys`、永远触发不了的条目
+  （常驻 `constant` 条目豁免）
+- 开场白检查：`first_mes` 只有空白时警告；统计备选开场白总数与可用数，
+  空白备选开场白逐条计数警告
+- v1 旧版卡转换提示：检测到 v1 时列出转成 chara_card_v2 需要补的字段
+  （`creator`、`character_book`、`alternate_greetings` 等）
+- token 粗估区分中英文权重：CJK 字符约 1 token/字，拉丁字符约 2 字/token
 - 输出体检报告：各字段字符数与粗估 token、标签数、备选开场白数、
   世界书（character_book）条目数、全部校验结论
 
@@ -30,7 +37,7 @@ MoonCard 做的事情很简单：**在导入之前，先给卡做一次体检。
 安装 MoonBit 工具链后：
 
 ```bash
-moon test        # 运行 8 个单元测试
+moon test        # 运行 12 个单元测试
 moon run cmd/main  # 运行示例：体检一张内置的样例卡
 ```
 
@@ -47,8 +54,8 @@ mes_example: 37 chars, ~19 tokens
 system_prompt: (missing)
 post_history_instructions: (missing)
 tags: 2
-alternate_greetings: 2
-character_book entries: 1
+alternate_greetings: 2 (2 usable)
+character_book entries: 1 (0 missing keys)
 validation: OK, no findings
 ```
 
@@ -70,8 +77,24 @@ pub fn inspect_card(input : String) -> String
 // 人类可读的体检报告
 
 pub fn estimate_tokens(text : String) -> Int
-// 粗估 token 数（约 2 个 UTF-16 代码单元 / token），只用于字段间比较
+// 粗估 token 数：CJK 约 1 token/字，拉丁约 2 字/token，只用于字段间比较
+
+pub fn lorebook_missing_keys(input : String) -> Int
+// 世界书中缺 keys、永远触发不了的条目数（constant 条目豁免）
+
+pub fn alternate_greeting_count(input : String) -> Int
+// 可用备选开场白数（非空白字符串条目）
+
+pub fn v2_missing_fields(input : String) -> Array[String]
+// v1 旧版卡缺失的 v2 字段列表；v2/v3 卡返回空列表
 ```
+
+## 使用说明
+
+把角色卡 JSON 字符串传给 `inspect_card` 得到体检报告，
+或用 `validate_card` 只拿校验结论列表（每条以 `error:` / `warn:` 开头）。
+`examples/sample_card.json` 是可直接试的 v2 样例卡，
+`moon run cmd/main` 会对内置样例跑一遍完整报告。
 
 ## 路线图（本期赛事内）
 
@@ -79,7 +102,9 @@ pub fn estimate_tokens(text : String) -> Int
 - [ ] CLI 读取卡文件路径（JSON），批量体检一个文件夹的卡并汇总
 - [ ] 解析 PNG 角色卡（读取 tEXt chunk 里的 `chara` / `ccv3` 数据）
 - [ ] v1 → v2 格式转换与导出
-- [ ] 世界书条目体检：关键词为空、条目过长、常驻条目过多
+- [x] 世界书条目体检：缺 keys 条目统计与警告
+- [x] 开场白检查与 v1 → v2 缺字段提示
+- [ ] 世界书条目过长、常驻条目过多检查
 - [ ] 发布到 mooncakes.io
 
 ## 为什么用 MoonBit
