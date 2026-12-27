@@ -55,6 +55,57 @@ fn card_data(root : Map[String, @json.Json]) -> Map[String, @json.Json] {
 }
 
 ///|
+/// Lorebook (`character_book`) entries of a card data object.
+/// Returns an empty array when the card has no lorebook.
+fn lorebook_entries(data : Map[String, @json.Json]) -> Array[@json.Json] {
+  match data.get("character_book") {
+    Some(book_json) =>
+      match as_object(book_json) {
+        Some(book) => get_array(book, "entries")
+        None => []
+      }
+    None => []
+  }
+}
+
+///|
+/// An entry can never trigger when it has no usable `keys`:
+/// the field is missing, is not an array, or is an empty array.
+/// Constant (always-on) entries are exempt: they need no keys.
+fn entry_missing_keys(entry : @json.Json) -> Bool {
+  match as_object(entry) {
+    Some(map) =>
+      match map.get("constant") {
+        Some(True) => false
+        _ => get_array(map, "keys").length() == 0
+      }
+    None => true
+  }
+}
+
+///|
+/// Count lorebook entries that can never trigger because they
+/// have no `keys` (constant entries excluded).
+pub fn lorebook_missing_keys(input : String) -> Int32 {
+  try {
+    match as_object(@json.parse(input)) {
+      Some(root) => {
+        let mut missing = 0
+        for entry in lorebook_entries(card_data(root)) {
+          if entry_missing_keys(entry) {
+            missing = missing + 1
+          }
+        }
+        missing
+      }
+      None => 0
+    }
+  } catch {
+    _ => 0
+  }
+}
+
+///|
 /// Detect the card spec: "chara_card_v3", "chara_card_v2", or "v1 (legacy)".
 pub fn detect_spec(input : String) -> String {
   try {
@@ -176,6 +227,24 @@ pub fn validate_card(input : String) -> Array[String] {
       _ => issues.push("warn: non-string entry in tags")
     }
   }
+  // Lorebook entries without keys can never trigger (constant
+  // always-on entries are exempt).
+  let entries = lorebook_entries(data)
+  let mut missing_keys = 0
+  for entry in entries {
+    if entry_missing_keys(entry) {
+      missing_keys = missing_keys + 1
+    }
+  }
+  if missing_keys > 0 {
+    issues.push(
+      "warn: " +
+      missing_keys.to_string() +
+      " of " +
+      entries.length().to_string() +
+      " character_book entries have no keys and will never trigger",
+    )
+  }
   issues
 }
 
@@ -216,15 +285,20 @@ pub fn inspect_card(input : String) -> String {
           "alternate_greetings: " +
           get_array(data, "alternate_greetings").length().to_string(),
         )
-        let book_entries = match data.get("character_book") {
-          Some(book_json) =>
-            match as_object(book_json) {
-              Some(book) => get_array(book, "entries").length()
-              None => 0
-            }
-          None => 0
+        let entries = lorebook_entries(data)
+        let mut missing_keys = 0
+        for entry in entries {
+          if entry_missing_keys(entry) {
+            missing_keys = missing_keys + 1
+          }
         }
-        lines.push("character_book entries: " + book_entries.to_string())
+        lines.push(
+          "character_book entries: " +
+          entries.length().to_string() +
+          " (" +
+          missing_keys.to_string() +
+          " missing keys)",
+        )
       }
       None => lines.push("error: top level is not a JSON object")
     }

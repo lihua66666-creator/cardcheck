@@ -83,3 +83,24 @@ test "inspect report mentions name, greetings and lorebook" {
   assert_true(report.contains("character_book entries: 1"))
   assert_true(report.contains("validation: OK"))
 }
+
+///|
+test "lorebook entries without keys warn, constant entries exempt" {
+  let card = "{\"name\":\"A\",\"description\":\"d\",\"first_mes\":\"hi\"," +
+    "\"personality\":\"p\",\"scenario\":\"s\"," +
+    "\"mes_example\":\"{{char}}: hi\",\"character_book\":{\"entries\":[" +
+    "{\"keys\":[\"lamp\"],\"content\":\"a\"}," +
+    "{\"keys\":[],\"content\":\"b\"}," +
+    "{\"content\":\"c\"}," +
+    "{\"constant\":true,\"content\":\"d\"}]}}"
+  assert_eq(@cardcheck.lorebook_missing_keys(card), 2)
+  let issues = @cardcheck.validate_card(card)
+  let mut text = ""
+  for issue in issues {
+    text = text + issue + "\n"
+  }
+  assert_true(text.contains("2 of 4 character_book entries have no keys"))
+  let report = @cardcheck.inspect_card(card)
+  assert_true(report.contains("character_book entries: 4 (2 missing keys)"))
+  assert_eq(@cardcheck.lorebook_missing_keys(sample_v2), 0)
+}
