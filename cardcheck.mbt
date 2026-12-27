@@ -9,11 +9,34 @@
 /// in the CLI layer planned for the next milestone.
 
 ///|
+/// True for CJK ideographs, kana, hangul and fullwidth forms.
+/// These tokenize far denser than Latin text: roughly one token
+/// per character, versus about two Latin characters per token.
+fn is_cjk(code : Int32) -> Bool {
+  (code >= 0x3400 && code <= 0x4DBF) ||
+  (code >= 0x4E00 && code <= 0x9FFF) ||
+  (code >= 0x3040 && code <= 0x30FF) ||
+  (code >= 0xAC00 && code <= 0xD7AF) ||
+  (code >= 0xFF00 && code <= 0xFFEF)
+}
+
+///|
 /// Rough token estimate for mixed CJK / Latin card text.
-/// Heuristic only: about 2 UTF-16 code units per token. It is meant for
-/// comparing fields against each other, not for billing.
+/// Heuristic only: CJK characters count about 1 token each,
+/// other characters about 1 token per 2 characters. It is meant
+/// for comparing fields against each other, not for billing.
 pub fn estimate_tokens(text : String) -> Int32 {
-  (text.length() + 1) / 2
+  // Work in half-tokens so the weights stay integral:
+  // CJK char = 2 half-tokens, other char = 1 half-token.
+  let mut half_tokens = 0
+  text.iter().each(fn(ch) {
+    if is_cjk(ch.to_int()) {
+      half_tokens = half_tokens + 2
+    } else {
+      half_tokens = half_tokens + 1
+    }
+  })
+  (half_tokens + 1) / 2
 }
 
 ///|

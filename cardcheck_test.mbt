@@ -145,3 +145,17 @@ test "v1 cards report which v2 fields a conversion would add" {
   }
   assert_true(text.contains("legacy v1 card"))
 }
+
+///|
+test "estimate_tokens weights CJK denser than Latin" {
+  // Pure Latin keeps the old heuristic: 2 chars per token.
+  assert_eq(@cardcheck.estimate_tokens("abcdefgh"), 4)
+  // CJK: about 1 token per character.
+  assert_eq(@cardcheck.estimate_tokens("你好世界"), 4)
+  assert_eq(@cardcheck.estimate_tokens("你好"), 2)
+  // Mixed text adds both weights: 2 CJK + 4 Latin = 2 + 2 tokens.
+  assert_eq(@cardcheck.estimate_tokens("你好abcd"), 4)
+  // Kana and hangul count as CJK too.
+  assert_eq(@cardcheck.estimate_tokens("こんにちは"), 5)
+  assert_eq(@cardcheck.estimate_tokens("안녕"), 2)
+}
