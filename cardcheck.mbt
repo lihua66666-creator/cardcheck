@@ -1,0 +1,251 @@
+/// MoonCard / cardcheck: validate and inspect SillyTavern character cards.
+///
+/// Supported shapes:
+/// - chara_card_v2 / chara_card_v3: `{ "spec": ..., "spec_version": ..., "data": { ... } }`
+/// - legacy v1: card fields at the top level (`name`, `description`, ...).
+///
+/// The library is pure string-in / report-out so it runs on every MoonBit
+/// target (wasm, js, native) and is easy to test. File / PNG reading lives
+/// in the CLI layer planned for the next milestone.
+
+///|
+/// Rough token estimate for mixed CJK / Latin card text.
+/// Heuristic only: about 2 UTF-16 code units per token. It is meant for
+/// comparing fields against each other, not for billing.
+pub fn estimate_tokens(text : String) -> Int32 {
+  (text.length() + 1) / 2
+}
+
+///|
+fn as_object(json : @json.Json) -> Map[String, @json.Json]? {
+  match json {
+    Object(map) => Some(map)
+    _ => None
+  }
+}
+
+///|
+fn get_string(map : Map[String, @json.Json], key : String) -> String? {
+  match map.get(key) {
+    Some(String(s)) => Some(s)
+    _ => None
+  }
+}
+
+///|
+fn get_array(map : Map[String, @json.Json], key : String) -> Array[@json.Json] {
+  match map.get(key) {
+    Some(Array(items)) => items
+    _ => []
+  }
+}
+
+///|
+/// The inner `data` object for v2/v3 cards, or the top level for v1 cards.
+/// Returns None when the input is not a JSON object at all.
+fn card_data(root : Map[String, @json.Json]) -> Map[String, @json.Json] {
+  match root.get("data") {
+    Some(data_json) =>
+      match as_object(data_json) {
+        Some(data) => data
+        None => root
+      }
+    None => root
+  }
+}
+
+///|
+/// Detect the card spec: "chara_card_v3", "chara_card_v2", or "v1 (legacy)".
+pub fn detect_spec(input : String) -> String {
+  try {
+    let root = as_object(@json.parse(input))
+    match root {
+      Some(map) =>
+        match get_string(map, "spec") {
+          Some(spec) => spec
+          None => "v1 (legacy)"
+        }
+      None => "invalid"
+    }
+  } catch {
+    _ => "invalid"
+  }
+}
+
+///|
+/// Character name, if the card parses and has one.
+pub fn card_name(input : String) -> String? {
+  try {
+    match as_object(@json.parse(input)) {
+      Some(root) => get_string(card_data(root), "name")
+      None => None
+    }
+  } catch {
+    _ => None
+  }
+}
+
+///|
+/// Validate a character card JSON string.
+///
+/// Returns a list of findings. Each finding starts with either
+/// "error:" (the card will likely fail to import or play badly) or
+/// "warn:" (works, but worth fixing). An empty list means a clean card.
+pub fn validate_card(input : String) -> Array[String] {
+  let issues : Array[String] = []
+  let root = as_object(@json.parse(input)) catch {
+    _ => {
+      issues.push("error: input is not valid JSON")
+      return issues
+    }
+  }
+  let root = match root {
+    Some(map) => map
+    None => {
+      issues.push("error: top level is not a JSON object")
+      return issues
+    }
+  }
+  // Spec check: v2/v3 must carry a data object.
+  match get_string(root, "spec") {
+    Some(spec) =>
+      if spec != "chara_card_v2" && spec != "chara_card_v3" {
+        issues.push("warn: unknown spec \"" + spec + "\"")
+      }
+    None => ()
+  }
+  let data = card_data(root)
+  // Required text fields.
+  let required = ["name", "description", "first_mes"]
+  for field in required {
+    match get_string(data, field) {
+      Some(text) =>
+        if text.length() == 0 {
+          issues.push("error: required field \"" + field + "\" is empty")
+        }
+      None => issues.push("error: missing required field \"" + field + "\"")
+    }
+  }
+  // Recommended text fields.
+  let recommended = ["personality", "scenario", "mes_example"]
+  for field in recommended {
+    match get_string(data, field) {
+      Some(text) =>
+        if text.length() == 0 {
+          issues.push("warn: recommended field \"" + field + "\" is empty")
+        }
+      None => issues.push("warn: missing recommended field \"" + field + "\"")
+    }
+  }
+  // Placeholder hygiene: examples should use {{char}} / {{user}} so the
+  // card still works after renaming.
+  match get_string(data, "mes_example") {
+    Some(example) =>
+      if example.length() > 0 &&
+        !example.contains("{{char}}") &&
+        !example.contains("{{user}}") {
+        issues.push(
+          "warn: mes_example uses no {{char}} / {{user}} placeholders",
+        )
+      }
+    None => ()
+  }
+  // Oversized description eats context on every reply.
+  match get_string(data, "description") {
+    Some(description) =>
+      if estimate_tokens(description) > 2000 {
+        issues.push(
+          "warn: description is very long (~" +
+          estimate_tokens(description).to_string() +
+          " tokens); consider moving lore into character_book",
+        )
+      }
+    None => ()
+  }
+  // Duplicate tags.
+  let tags = get_array(data, "tags")
+  let seen : Map[String, Bool] = Map([])
+  for tag in tags {
+    match tag {
+      String(name) =>
+        if seen.get(name) is Some(_) {
+          issues.push("warn: duplicate tag \"" + name + "\"")
+        } else {
+          seen[name] = true
+        }
+      _ => issues.push("warn: non-string entry in tags")
+    }
+  }
+  issues
+}
+
+///|
+/// Human-readable inspection report: spec, name, per-field sizes,
+/// alternate greetings, lorebook entries, and validation findings.
+pub fn inspect_card(input : String) -> String {
+  let lines : Array[String] = []
+  lines.push("spec: " + detect_spec(input))
+  match card_name(input) {
+    Some(name) => lines.push("name: " + name)
+    None => lines.push("name: (missing)")
+  }
+  try {
+    match as_object(@json.parse(input)) {
+      Some(root) => {
+        let data = card_data(root)
+        let fields = [
+          "description", "personality", "scenario", "first_mes", "mes_example", "system_prompt",
+          "post_history_instructions",
+        ]
+        for field in fields {
+          match get_string(data, field) {
+            Some(text) =>
+              lines.push(
+                field +
+                ": " +
+                text.length().to_string() +
+                " chars, ~" +
+                estimate_tokens(text).to_string() +
+                " tokens",
+              )
+            None => lines.push(field + ": (missing)")
+          }
+        }
+        lines.push("tags: " + get_array(data, "tags").length().to_string())
+        lines.push(
+          "alternate_greetings: " +
+          get_array(data, "alternate_greetings").length().to_string(),
+        )
+        let book_entries = match data.get("character_book") {
+          Some(book_json) =>
+            match as_object(book_json) {
+              Some(book) => get_array(book, "entries").length()
+              None => 0
+            }
+          None => 0
+        }
+        lines.push("character_book entries: " + book_entries.to_string())
+      }
+      None => lines.push("error: top level is not a JSON object")
+    }
+  } catch {
+    _ => lines.push("error: input is not valid JSON")
+  }
+  let issues = validate_card(input)
+  if issues.length() == 0 {
+    lines.push("validation: OK, no findings")
+  } else {
+    lines.push("validation findings:")
+    for issue in issues {
+      lines.push("  - " + issue)
+    }
+  }
+  let mut report = ""
+  for i, line in lines {
+    if i > 0 {
+      report = report + "\n"
+    }
+    report = report + line
+  }
+  report
+}

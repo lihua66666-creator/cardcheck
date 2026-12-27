@@ -1,0 +1,85 @@
+///|
+let sample_v2 : String =
+  #|{
+  #|  "spec": "chara_card_v2",
+  #|  "spec_version": "2.0",
+  #|  "data": {
+  #|    "name": "Moon",
+  #|    "description": "{{char}} is a quiet lighthouse keeper.",
+  #|    "personality": "calm, dry humor",
+  #|    "scenario": "A lighthouse on a windy night.",
+  #|    "first_mes": "You came up all those stairs?",
+  #|    "mes_example": "{{user}}: hi\n{{char}}: mind the lamp.",
+  #|    "tags": ["slice of life", "lighthouse"],
+  #|    "alternate_greetings": ["Storm tonight.", "Tea?"],
+  #|    "character_book": { "entries": [{ "keys": ["lamp"] }] }
+  #|  }
+  #|}
+
+///|
+test "detect_spec reads v2 and legacy v1" {
+  assert_eq(@cardcheck.detect_spec(sample_v2), "chara_card_v2")
+  assert_eq(@cardcheck.detect_spec("{\"name\":\"A\"}"), "v1 (legacy)")
+  assert_eq(@cardcheck.detect_spec("not json"), "invalid")
+}
+
+///|
+test "card_name reads nested data and flat v1" {
+  assert_eq(@cardcheck.card_name(sample_v2), Some("Moon"))
+  assert_eq(@cardcheck.card_name("{\"name\":\"Flat\"}"), Some("Flat"))
+  assert_eq(@cardcheck.card_name("{}"), None)
+}
+
+///|
+test "a clean v2 card has no findings" {
+  assert_eq(@cardcheck.validate_card(sample_v2).length(), 0)
+}
+
+///|
+test "missing required fields are errors" {
+  let issues = @cardcheck.validate_card("{\"name\":\"Only Name\"}")
+  let mut errors = 0
+  for issue in issues {
+    if issue.contains("error:") {
+      errors = errors + 1
+    }
+  }
+  // description and first_mes are missing.
+  assert_eq(errors, 2)
+}
+
+///|
+test "invalid JSON is a single error" {
+  let issues = @cardcheck.validate_card("{oops")
+  assert_eq(issues.length(), 1)
+  assert_true(issues[0].contains("not valid JSON"))
+}
+
+///|
+test "duplicate tags and placeholder-free examples warn" {
+  let card = "{\"name\":\"A\",\"description\":\"d\",\"first_mes\":\"hi\"," +
+    "\"personality\":\"p\",\"scenario\":\"s\"," +
+    "\"mes_example\":\"A: hello\",\"tags\":[\"x\",\"x\"]}"
+  let issues = @cardcheck.validate_card(card)
+  let mut text = ""
+  for issue in issues {
+    text = text + issue + "\n"
+  }
+  assert_true(text.contains("duplicate tag"))
+  assert_true(text.contains("placeholders"))
+}
+
+///|
+test "estimate_tokens is a stable heuristic" {
+  assert_eq(@cardcheck.estimate_tokens(""), 0)
+  assert_eq(@cardcheck.estimate_tokens("abcd"), 2)
+}
+
+///|
+test "inspect report mentions name, greetings and lorebook" {
+  let report = @cardcheck.inspect_card(sample_v2)
+  assert_true(report.contains("name: Moon"))
+  assert_true(report.contains("alternate_greetings: 2"))
+  assert_true(report.contains("character_book entries: 1"))
+  assert_true(report.contains("validation: OK"))
+}
