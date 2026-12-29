@@ -101,7 +101,7 @@ test "lorebook entries without keys warn, constant entries exempt" {
   }
   assert_true(text.contains("2 of 4 character_book entries have no keys"))
   let report = @cardcheck.inspect_card(card)
-  assert_true(report.contains("character_book entries: 4 (2 missing keys)"))
+  assert_true(report.contains("character_book entries: 4 (2 missing keys, 1 constant, 0 over ~1000 tokens)"))
   assert_eq(@cardcheck.lorebook_missing_keys(sample_v2), 0)
 }
 
@@ -158,4 +158,36 @@ test "estimate_tokens weights CJK denser than Latin" {
   // Kana and hangul count as CJK too.
   assert_eq(@cardcheck.estimate_tokens("こんにちは"), 5)
   assert_eq(@cardcheck.estimate_tokens("안녕"), 2)
+}
+
+///|
+test "constant and oversized lorebook entries are counted and warned" {
+  // Build one constant entry with ~2100 tokens of content and
+  // one key-triggered entry just over the 1000-token line.
+  let mut big = ""
+  for _ in 0..<4200 {
+    big = big + "a"
+  }
+  let mut medium = ""
+  for _ in 0..<2200 {
+    medium = medium + "b"
+  }
+  let card = "{\"name\":\"A\",\"description\":\"d\",\"first_mes\":\"hi\"," +
+    "\"personality\":\"p\",\"scenario\":\"s\"," +
+    "\"mes_example\":\"{{char}}: hi\",\"character_book\":{\"entries\":[" +
+    "{\"constant\":true,\"content\":\"" + big + "\"}," +
+    "{\"keys\":[\"x\"],\"content\":\"" + medium + "\"}," +
+    "{\"keys\":[\"y\"],\"content\":\"short\"}]}}"
+  assert_eq(@cardcheck.lorebook_constant_count(card), 1)
+  assert_eq(@cardcheck.lorebook_long_entries(card), 2)
+  assert_eq(@cardcheck.lorebook_constant_count(sample_v2), 0)
+  let issues = @cardcheck.validate_card(card)
+  let mut text = ""
+  for issue in issues {
+    text = text + issue + "\n"
+  }
+  assert_true(text.contains("constant character_book entries total ~2100 tokens"))
+  assert_true(text.contains("2 character_book entries exceed ~1000 tokens"))
+  let report = @cardcheck.inspect_card(card)
+  assert_true(report.contains("3 (0 missing keys, 1 constant, 2 over ~1000 tokens)"))
 }

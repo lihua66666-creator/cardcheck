@@ -10,7 +10,7 @@
 
 MoonCard 做的事情很简单：**在导入之前，先给卡做一次体检。**
 
-## 功能（当前版本 v0.2.0）
+## 功能（当前版本 v0.3.0）
 
 - 识别卡规格：`chara_card_v2` / `chara_card_v3` / 旧版 v1（字段平铺）
 - 校验必填字段：`name`、`description`、`first_mes`（缺失或为空 = error）
@@ -20,6 +20,8 @@ MoonCard 做的事情很简单：**在导入之前，先给卡做一次体检。
 - 检查标签重复与非字符串标签
 - 世界书体检：统计 `character_book` 条目数，警告缺 `keys`、永远触发不了的条目
   （常驻 `constant` 条目豁免）
+- 世界书预算检查：常驻条目内容合计超 ~2000 token 时警告（每轮对话都注入），
+  单条内容超 ~1000 token 的条目逐条计数警告，建议拆分
 - 开场白检查：`first_mes` 只有空白时警告；统计备选开场白总数与可用数，
   空白备选开场白逐条计数警告
 - v1 旧版卡转换提示：检测到 v1 时列出转成 chara_card_v2 需要补的字段
@@ -37,7 +39,7 @@ MoonCard 做的事情很简单：**在导入之前，先给卡做一次体检。
 安装 MoonBit 工具链后：
 
 ```bash
-moon test        # 运行 12 个单元测试
+moon test        # 运行 13 个单元测试
 moon run cmd/main  # 运行示例：体检一张内置的样例卡
 ```
 
@@ -55,7 +57,7 @@ system_prompt: (missing)
 post_history_instructions: (missing)
 tags: 2
 alternate_greetings: 2 (2 usable)
-character_book entries: 1 (0 missing keys)
+character_book entries: 1 (0 missing keys, 0 constant, 0 over ~1000 tokens)
 validation: OK, no findings
 ```
 
@@ -82,6 +84,12 @@ pub fn estimate_tokens(text : String) -> Int
 pub fn lorebook_missing_keys(input : String) -> Int
 // 世界书中缺 keys、永远触发不了的条目数（constant 条目豁免）
 
+pub fn lorebook_constant_count(input : String) -> Int
+// 常驻（constant）世界书条目数
+
+pub fn lorebook_long_entries(input : String) -> Int
+// 内容超过约 1000 token 的世界书条目数
+
 pub fn alternate_greeting_count(input : String) -> Int
 // 可用备选开场白数（非空白字符串条目）
 
@@ -104,7 +112,7 @@ pub fn v2_missing_fields(input : String) -> Array[String]
 - [ ] v1 → v2 格式转换与导出
 - [x] 世界书条目体检：缺 keys 条目统计与警告
 - [x] 开场白检查与 v1 → v2 缺字段提示
-- [ ] 世界书条目过长、常驻条目过多检查
+- [x] 世界书条目过长、常驻条目预算检查
 - [ ] 发布到 mooncakes.io
 
 ## 为什么用 MoonBit

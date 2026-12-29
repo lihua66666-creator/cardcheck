@@ -129,6 +129,78 @@ pub fn lorebook_missing_keys(input : String) -> Int32 {
 }
 
 ///|
+/// True for constant (always-on) lorebook entries. These are
+/// injected into every prompt, so too many of them silently
+/// eat the context budget before the chat even starts.
+fn entry_is_constant(entry : @json.Json) -> Bool {
+  match as_object(entry) {
+    Some(map) =>
+      match map.get("constant") {
+        Some(True) => true
+        _ => false
+      }
+    None => false
+  }
+}
+
+///|
+/// Estimated tokens of one lorebook entry's `content`.
+fn entry_content_tokens(entry : @json.Json) -> Int32 {
+  match as_object(entry) {
+    Some(map) =>
+      match get_string(map, "content") {
+        Some(content) => estimate_tokens(content)
+        None => 0
+      }
+    None => 0
+  }
+}
+
+///|
+/// Count constant (always-on) lorebook entries.
+pub fn lorebook_constant_count(input : String) -> Int32 {
+  try {
+    match as_object(@json.parse(input)) {
+      Some(root) => {
+        let mut count = 0
+        for entry in lorebook_entries(card_data(root)) {
+          if entry_is_constant(entry) {
+            count = count + 1
+          }
+        }
+        count
+      }
+      None => 0
+    }
+  } catch {
+    _ => 0
+  }
+}
+
+///|
+/// Count lorebook entries whose content alone is over roughly
+/// 1000 tokens. One triggered entry like that can crowd out
+/// the actual conversation, so authors usually want to split it.
+pub fn lorebook_long_entries(input : String) -> Int32 {
+  try {
+    match as_object(@json.parse(input)) {
+      Some(root) => {
+        let mut count = 0
+        for entry in lorebook_entries(card_data(root)) {
+          if entry_content_tokens(entry) > 1000 {
+            count = count + 1
+          }
+        }
+        count
+      }
+      None => 0
+    }
+  } catch {
+    _ => 0
+  }
+}
+
+///|
 /// True when the text is empty or only whitespace.
 fn is_blank(text : String) -> Bool {
   let mut blank = true
@@ -370,6 +442,33 @@ pub fn validate_card(input : String) -> Array[String] {
       " character_book entries have no keys and will never trigger",
     )
   }
+  // Constant entries ride along in every prompt: warn when
+  // their combined content alone passes ~2000 tokens, and
+  // when any single entry is huge enough to crowd out chat.
+  let mut constant_tokens = 0
+  let mut long_entries = 0
+  for entry in entries {
+    if entry_is_constant(entry) {
+      constant_tokens = constant_tokens + entry_content_tokens(entry)
+    }
+    if entry_content_tokens(entry) > 1000 {
+      long_entries = long_entries + 1
+    }
+  }
+  if constant_tokens > 2000 {
+    issues.push(
+      "warn: constant character_book entries total ~" +
+      constant_tokens.to_string() +
+      " tokens injected into every prompt; consider key-triggering some",
+    )
+  }
+  if long_entries > 0 {
+    issues.push(
+      "warn: " +
+      long_entries.to_string() +
+      " character_book entries exceed ~1000 tokens each; consider splitting them",
+    )
+  }
   // Greeting check: a blank first_mes opens with silence, and
   // blank alternate greetings are dead options in the picker.
   match get_string(data, "first_mes") {
@@ -459,9 +558,17 @@ pub fn inspect_card(input : String) -> String {
         )
         let entries = lorebook_entries(data)
         let mut missing_keys = 0
+        let mut constant_count = 0
+        let mut long_count = 0
         for entry in entries {
           if entry_missing_keys(entry) {
             missing_keys = missing_keys + 1
+          }
+          if entry_is_constant(entry) {
+            constant_count = constant_count + 1
+          }
+          if entry_content_tokens(entry) > 1000 {
+            long_count = long_count + 1
           }
         }
         lines.push(
@@ -469,7 +576,11 @@ pub fn inspect_card(input : String) -> String {
           entries.length().to_string() +
           " (" +
           missing_keys.to_string() +
-          " missing keys)",
+          " missing keys, " +
+          constant_count.to_string() +
+          " constant, " +
+          long_count.to_string() +
+          " over ~1000 tokens)",
         )
       }
       None => lines.push("error: top level is not a JSON object")
